@@ -19,8 +19,8 @@
 <style>
 :root{--gold:#e9c35a;--gold2:#f8e29a;--goldd:#a8761f;--felt:#13633d;--wine:#3a0c19;--ink:#fff8e6;--ph-bg:#0e1320;--ph-card:#19213a;--ph-line:#2c3657;--ok:#39c27a;--bad:#e5484d;--g25:#1f9d55;--g50:#2f6fde;--g100:#1d1d22}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:#12050a;color:var(--ink);font-family:Outfit,system-ui,sans-serif;overflow:hidden}
-button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+html,body{margin:0;height:100%;background:#12050a;touch-action:manipulation;-webkit-text-size-adjust:100%;color:var(--ink);font-family:Outfit,system-ui,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;touch-action:manipulation;-webkit-user-select:none;user-select:none}
 button:focus-visible{outline:3px solid var(--gold2);outline-offset:2px}
 .gold{background:linear-gradient(180deg,#fff6cf 0%,#f1cf6c 42%,#b7862a 55%,#f6dc87 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -329,6 +329,11 @@ button:focus-visible{outline:3px solid var(--gold2);outline-offset:2px}
 .felt.rect{border-radius:9cqmin;inset:11% 9% 13%}
 .felt.rect::before{border-radius:6cqmin;inset:5%}
 .ph-mid{grid-auto-rows:max-content}
+
+#app{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#app>.ph,#app>.bd{border-radius:0}
+.ph-top .fs{flex:none;width:10cqmin;height:10cqmin;border-radius:2.4cqmin;background:#232c4a;color:#cfd7ef;font-size:5cqmin;margin-left:auto}
+.ph-top .fs + .kto{margin-left:2cqmin}
 #app{position:fixed;inset:0}
 </style>
 </head>
@@ -784,6 +789,22 @@ function nextInfo(P){
 const pById = (P, id) => P.players.find(p => p.id === id);
 const figLabel = p => p ? figOf(p.fig).e + ' ' + figOf(p.fig).n : '';
 
+const isStandalone = () => { try{ return navigator.standalone === true || matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches; }catch(_){ return false; } };
+const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+function canFull(){ return !isStandalone() && !isFull() && !(window.self !== window.top); }
+function goFull(ctx){
+  const el = document.documentElement, rq = el.requestFullscreen || el.webkitRequestFullscreen;
+  if(rq){ try{ const r = rq.call(el); if(r && r.catch) r.catch(() => fsHelp(ctx)); }catch(_){ fsHelp(ctx); } }
+  else fsHelp(ctx);
+  setTimeout(() => ctx.rerender && ctx.rerender(), 600);
+}
+function fsHelp(ctx){ if(ctx.help) ctx.help(); }
+function keepScroll(root, fn){
+  const sel = ['.ph-mid', '.ph-l', '.ph-r', '.ph-qb', '.sheet', '.qlist'];
+  const pos = sel.map(s => [...root.querySelectorAll(s)].map(e => e.scrollTop));
+  fn();
+  sel.forEach((s, i) => [...root.querySelectorAll(s)].forEach((e, k) => { if(pos[i][k]) e.scrollTop = pos[i][k]; }));
+}
 /* ================= BOARD ================= */
 function fresh(B, k){ B.seen = B.seen || {}; if(B.seen[k]) return false; B.seen[k] = 1; return true; }
 function renderBoard(root, P, ctx){
@@ -792,7 +813,7 @@ function renderBoard(root, P, ctx){
   const b = h ? h.blinds : blindsAt(s, 0);
   const dots = h && P.phase !== 'gameover' ? `<span class="phd">${[['1', h.hints >= 1], ['2', h.hints >= 2], ['!', h.sol]].map(([l, on], k) => `<span class="pd ${on ? 'on' + (fresh(B, P.hand + 'pd' + k + P.q.id) ? ' pop' : '') : ''}">${l}</span>`).join('')}</span>` : '';
   const right = dots + `<button class="pill ic" data-a="settings" aria-label="Einstellungen und Spielinfo">⚙${ctx.code && ctx.conn !== 'on' ? `<span class="dot ${ctx.conn === 'bad' ? 'bad' : ''}" style="margin-left:.6cqmin"></span>` : ''}</button>`
-    + (ctx.full ? `<button class="pill ic" data-a="full" aria-label="Vollbild">⛶</button>` : '');
+    + (ctx.full && canFull() ? `<button class="pill ic" data-a="full" aria-label="Vollbild">⛶</button>` : '');
 
   // seats
   const sd = P.sd, showSet = new Set(sd ? sd.order.slice(0, sd.shown) : []);
@@ -863,10 +884,10 @@ function renderBoard(root, P, ctx){
     const conf = Array.from({length:46}, (_, k) => `<i style="left:${(k * 37) % 100}%;background:${['#f8dc84', '#e5484d', '#39c27a', '#2f6fde', '#fff'][k % 5]};animation-duration:${3 + (k % 5) * .7}s;animation-delay:${(k % 9) * .35}s"></i>`).join('');
     over = `<div class="over"><div class="confetti">${conf}</div><div><div class="big">${figOf(w.fig).e}</div><h2 class="gold">${esc(figOf(w.fig).n)} gewinnt!</h2><p style="font-size:2.6cqmin;margin:0 0 2cqmin;color:#f0dfb8">mit ${eur(w.stack)} – das Duell um die Geschenk ist entschieden.</p><div class="rank">${rank}</div></div></div>`;
   }
-  root.innerHTML = `<div class="bd">${cornerSVG('tl')}${cornerSVG('tr')}${cornerSVG('bl')}${cornerSVG('br')}<div class="lights"></div>
+  keepScroll(root, () => { root.innerHTML = `<div class="bd">${cornerSVG('tl')}${cornerSVG('tr')}${cornerSVG('bl')}${cornerSVG('br')}<div class="lights"></div>
    <div class="bd-tr">${right}</div><div class="bd-grid"><div class="bd-head">${logoSVG()}</div>
    <div class="bd-main${side ? '' : ' solo'}"><div class="bd-tablewrap"><div class="felt${s.shape === 'eckig' ? ' rect' : ''}"></div>${potHTML}${bets}${seats}</div>${side ? `<div class="bd-side">${side}</div>` : ''}</div></div>
-   ${over}${B.modal === 'settings' ? settingsModal(P, ctx) : B.modal === 'catalog' ? catalogModal(ctx) : ''}${B.toast ? `<div class="toast">${esc(B.toast)}</div>` : ''}</div>`;
+   ${over}${B.modal === 'settings' ? settingsModal(P, ctx) : B.modal === 'catalog' ? catalogModal(ctx) : ''}${B.toast ? `<div class="toast">${esc(B.toast)}</div>` : ''}</div>`; });
   if(ctx.afterRender) ctx.afterRender(root);
 }
 function boardStatus(P){
@@ -1035,7 +1056,7 @@ function boardClick(e, P, ctx){
       B.toast = ok ? 'Datei „fragenkatalog-duell.json“ gespeichert.' : 'Speichern hier nicht möglich.'; setTimeout(() => { B.toast = null; ctx.rerender(); }, 2600);
       break;
     }
-    case 'full': try{ document.documentElement.requestFullscreen?.(); }catch(_){} return;
+    case 'full': goFull(ctx); return;
     case 'save': {
       const v = id => document.getElementById('set-' + id)?.value;
       if(P.phase === 'lobby') go({t:'settings', s:{start:v('start'), sb:v('sb'), bb:v('bb'), factor:v('factor'), every:v('every'), levels:v('levels'), shape:v('shape'), maxp:v('maxp')}});
@@ -1077,7 +1098,7 @@ function renderPhone(root, P, me, U, ctx){
   }
   const f = figOf(p.fig);
   const top = `<div class="ph-top"><div class="tk">${f.e}${p.host ? '<span class="cr">★</span>' : ''}</div><div class="who"><small>Du spielst als</small><b>${esc(f.n)}</b></div>
-    <div class="kto"><small>Kontostand</small><b>${P.phase === 'lobby' ? '–' : eur(p.stack)}</b></div></div>`;
+    ${canFull() ? '<button class="fs" data-a="full" aria-label="Vollbild">⛶</button>' : ''}<div class="kto"><small>Kontostand</small><b>${P.phase === 'lobby' ? '–' : eur(p.stack)}</b></div></div>`;
   let mid = '';
   if(P.phase === 'lobby'){
     mid = LR(`<div class="ph-q">Warte, bis alle am Tisch sitzen. ${p.host ? 'Du bist <b>Host</b>: Du startest das Spiel und schaltest später mit dem Pfeil weiter.' : 'Der Host startet das Spiel.'}</div><div class="ph-stat">Du kannst deine Figur noch wechseln:</div>`, figPicker(P, p.fig));
@@ -1101,7 +1122,8 @@ function renderPhone(root, P, me, U, ctx){
       <p style="font-size:3.4cqmin">Erzwingen: checkt, wenn möglich, sonst steigt die Figur aus. Hilft, wenn ein Handy hängt.</p>
       <button class="pbtn" data-a="nosheet">Schließen</button></div></div>`;
   }
-  root.innerHTML = `<div class="ph"><div class="ph-in">${top}<div class="ph-mid">${mid}</div>${host}</div>${sheet}${toast}</div>`;
+  const fsTip = U.fsTip ? `<div class="ph-sheet" data-a="nofs"><div class="in"><h2>Vollbild auf dem iPhone</h2><p>Safari erlaubt auf dem iPhone kein Vollbild per Knopf. So geht es trotzdem:</p><p>1. Unten auf <b>Teilen</b> (□↑) tippen<br>2. <b>„Zum Home-Bildschirm“</b> wählen<br>3. Das Spiel über das neue Geschenk-Icon öffnen</p><p>Dann läuft es ohne Adressleiste. Den Spielcode gibst du dort einmal ein.</p><button class="pbtn" data-a="nofs">Verstanden</button></div></div>` : '';
+  keepScroll(root, () => { root.innerHTML = `<div class="ph"><div class="ph-in">${top}<div class="ph-mid">${mid}</div>${host}</div>${sheet}${fsTip}${toast}</div>`; });
 }
 function figPicker(P, mine){
   const taken = new Set(P.players.map(p => p.fig));
@@ -1166,12 +1188,14 @@ function phMid(P, p, U, ctx){
     else main = {l:(h.cur === 0 ? 'Setzen: ' : 'Erhöhen auf ') + eur(to), ok:true, kind:'raise', to};
   }
   const armed = k => U.arm && U.arm.k === k && Date.now() - U.arm.t < 3500;
-  const callL = toCall === 0 ? 'Check' : toCall >= p.stack ? 'All-in mitgehen' : 'Mitgehen ' + eur(toCall);
+  const callL = toCall === 0 ? 'Check' : toCall >= p.stack ? 'All-in mitgehen' : 'Mitgehen: ' + eur(toCall);
+  const minAmt = Math.min(p.stack, h.minR);
+  const minBtn = toCall === 0 && p.stack > 0 ? `<button class="pbtn wide" data-a="minbet">Mindesteinsatz: ${eur(minAmt)}</button>` : '';
   return LR(stat + estPill, `<div class="stacks">${stk(100)}${stk(50)}${stk(25)}</div>
    <div class="tray"><div class="t"><small>Du legst jetzt</small><b>${eur(trayAmt)}</b></div><div class="x"><button data-a="undo" ${trayAmt ? '' : 'disabled'} aria-label="letzten Chip zurück">↩</button><button data-a="clear" ${trayAmt ? '' : 'disabled'} aria-label="alles zurück">✕</button></div></div>
    <div class="ph-hint">${esc(main.hint || '')}</div>
    <button class="pbtn" data-a="main" ${main.ok ? '' : 'disabled'} data-kind="${main.kind || ''}" data-to="${main.to || ''}">${esc(main.l)}</button>
-   <div class="acts"><button class="pbtn red" data-a="fold">${armed('fold') ? 'Wirklich aussteigen?' : 'Aussteigen'}</button><button class="pbtn sec" data-a="call">${esc(callL)}</button>
+   <div class="acts"><button class="pbtn red" data-a="fold">${armed('fold') ? 'Wirklich aussteigen?' : 'Aussteigen'}</button><button class="pbtn ${toCall > 0 ? '' : 'sec'}" data-a="call">${esc(callL)}</button>${minBtn}
    <button class="pbtn sec wide" data-a="allin">${armed('allin') ? 'Sicher? Nochmal tippen' : 'All-in: ' + eur(p.stack)}</button></div>`, qBlock(P));
 }
 function keypad(v, unit){
@@ -1206,12 +1230,15 @@ function phoneClick(e, P, me, U, ctx){
       const kind = t.dataset.kind; if(!kind) return;
       send(kind === 'raise' ? {t:'act', kind, to:+t.dataset.to} : {t:'act', kind}); U.tray = []; return;
     }
+    case 'minbet': { const h = P.h; const st = pById(P, me).stack; if(st <= h.minR) send({t:'act', kind:'allin'}); else send({t:'act', kind:'raise', to:(h.bets[me] || 0) + h.minR}); U.tray = []; return; }
+    case 'full': goFull(ctx); return;
     case 'call': { const h = P.h; const toCall = h.cur - (h.bets[me] || 0); send({t:'act', kind:toCall > 0 ? 'call' : 'check'}); return; }
     case 'fold': case 'allin':
       if(U.arm && U.arm.k === a && Date.now() - U.arm.t < 3500){ U.arm = null; send({t:'act', kind:a}); return; }
       U.arm = {k:a, t:Date.now()}; setTimeout(() => ctx.rerender(), 3600); break;
     case 'next': send({t:'host', cmd:'next'}); return;
     case 'sheet': U.sheet = true; break;
+    case 'nofs': if(e.target !== t && t.classList.contains('ph-sheet')) return; U.fsTip = false; break;
     case 'nosheet': if(e.target !== t && t.classList.contains('ph-sheet')) return; U.sheet = false; break;
     case 'skip': U.sheet = false; send({t:'host', cmd:'skip'}); return;
     case 'swapq': U.sheet = false; send({t:'host', cmd:'swapq'}); return;
@@ -1274,7 +1301,7 @@ function startScreen(err){
     <div class="card"><h3>Spielbrett</h3><p>Auf dem Tablet öffnen. Zeigt den Pokertisch mit Einsätzen und Pot – und den QR-Code zum Beitreten.</p>
       <button class="btn" data-a="board">Neues Spiel öffnen</button>${saved ? `<button class="btn ghost" data-a="resume">Spiel ${esc(saved.code)} fortsetzen</button>` : ''}</div>
     <div class="card"><h3>Mitspielen</h3><p>Auf dem Handy: QR-Code scannen oder den Code vom Spielbrett eingeben.</p>
-      <input class="in" id="code" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters"><button class="btn" data-a="phone">Beitreten</button></div>
+      <input class="in" id="code" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters" value="${esc(LS.get('dudg-last-code', ''))}"><button class="btn" data-a="phone">Beitreten</button></div>
     ${showPreview ? `<div class="card"><h3>Testvorschau</h3><p>Tablet und Handy nebeneinander, mit 6 Testspielern – ohne Internetverbindung.</p>
       <button class="btn" data-a="preview">Vorschau starten</button></div>` : ''}
    </div><div class="err">${esc(err || '')}</div></div></div>`;
@@ -1385,7 +1412,7 @@ async function liveBoard(saved){
     const base = location.origin + location.pathname + '?r=' + code;
     return (cfg.url !== DEF_CFG.url || cfg.key !== DEF_CFG.key) ? base + '&u=' + encodeURIComponent(cfg.url) + '&k=' + encodeURIComponent(cfg.key) : base;
   };
-  const ctx = {ui:B, code, conn, full:true, cfg, rerender:() => draw(),
+  const ctx = {ui:B, code, conn, full:true, cfg, rerender:() => draw(), help:() => { B.toast = 'Vollbild: im Browser „Teilen“ → „Zum Home-Bildschirm“ und das Spiel über das Icon öffnen.'; setTimeout(() => { B.toast = null; draw(); }, 5000); draw(); },
     send:m => apply(m), saveCfg:(u, k) => { if(u && k) LS.set('dudg-cfg', {url:u.trim(), key:k.trim()}); },
     afterRender:root => {
       const box = root.querySelector('#qrbox'); if(!box || !window.QRCode) return;
@@ -1422,16 +1449,17 @@ async function livePhone(code){
   let pid = LS.get('dudg-pid', null);
   if(!pid){ pid = 'p' + Math.random().toString(36).slice(2, 10); LS.set('dudg-pid', pid); }
   const U = {tray:[], est:LS.get('dudg-est-' + code, null)};
-  let P = null, link = null, wait = 'Verbinde mit dem Spielbrett …', gotState = false;
+  let P = null, link = null, wait = 'Verbinde mit dem Spielbrett …', gotState = false, lastJS = '';
+  LS.set('dudg-last-code', code);
   const ctx = {wait, rerender:() => draw(), send:m => { link ? link.send(m).catch(() => toast('Senden fehlgeschlagen – nochmal versuchen.')) : toast('Noch nicht verbunden.'); },
-    saveEst:e => LS.set('dudg-est-' + code, e)};
+    saveEst:e => LS.set('dudg-est-' + code, e), help:() => { U.fsTip = true; draw(); }};
   const toast = t => { U.toast = t; clearTimeout(U.tt); U.tt = setTimeout(() => { U.toast = null; draw(); }, 2800); draw(); };
   function draw(){ ctx.wait = wait; renderPhone(app, P, pid, U, ctx); }
   app.onclick = e => { wake(); if(P) phoneClick(e, P, pid, U, ctx); };
   draw();
   try{
     link = await connect(code, m => {
-      if(m.t === 'state'){ P = m.P; gotState = true; draw(); }
+      if(m.t === 'state'){ const js = JSON.stringify(m.P); gotState = true; if(js === lastJS) return; lastJS = js; P = m.P; draw(); }
       else if(m.t === 'err' && m.to === pid) toast(m.text);
     }, st => { if(st === 'on') link && link.send({t:'hello', pid}); if(st === 'bad'){ wait = 'Verbindung unterbrochen – versuche es erneut …'; draw(); } });
     link.send({t:'hello', pid});
